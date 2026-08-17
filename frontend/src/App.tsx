@@ -1,22 +1,50 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useWebSocket } from './hooks/useWebSocket'
 import type { ServerMessage } from './types/protocol'
 import { TerminalView } from './components/TerminalView'
 import { useTerminal } from './hooks/useTerminal'
 import './App.css'
 
-function App() {
-  const { containerRef } = useTerminal()
-  const handleMessage = useCallback((message: ServerMessage) => {
-    console.log(message)
-  }, [])
+function decodeBase64(data: string) {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
 
-  useWebSocket({ onMessage: handleMessage })
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return bytes
+}
+
+function App() {
+  const { containerRef, write, onData, onResize } = useTerminal()
+  const handleMessage = useCallback((message: ServerMessage) => {
+    write(decodeBase64(message.data))
+  }, [write])
+
+  const { send } = useWebSocket({ onMessage: handleMessage })
+
+  useEffect(() => {
+    const subscription = onData((data) => {
+      send({ type: 'terminal_input', data })
+    })
+    return () => {
+      subscription?.dispose()
+    }
+  }, [onData, send])
+
+  useEffect(() => {
+    const subscription = onResize(({ cols, rows }) => {
+      send({ type: 'terminal_resize', cols, rows })
+    })
+
+    return () => {
+      subscription?.dispose()
+    }
+  }, [onResize, send])
 
   return (
     <main>
-      <p>EagleTab M1 WebSocket test page</p>
-      <p>Open the browser console to inspect terminal_output messages.</p>
+      <p>EagleTab M2 terminal</p>
       <TerminalView containerRef={containerRef} />
     </main>
   )
