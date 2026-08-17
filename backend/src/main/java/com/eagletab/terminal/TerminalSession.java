@@ -7,9 +7,18 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 import com.pty4j.PtyProcess;
+import com.pty4j.WinSize;
 
 /** 封裝單一 WebSocket 連線及其 PTY，提供輸入、輸出與關閉所需操作。 */
 public class TerminalSession {
+
+    /**
+     * PTY 視窗尺寸上限。pty4j 的 {@code WinSize} 會把 int 窄化為 short 再寫入 C struct
+     * winsize，因此 65536 這類值會截斷成 0。不截斷的安全邊界其實是 {@code Short.MAX_VALUE}，
+     * 此處取遠低於它的 1000：實務終端機欄列數不會超過此值，提早收斂可讓 native 層
+     * 只收到合理輸入。
+     */
+    private static final int MAX_WINDOW_SIZE = 1000;
 
     /** 使用可安全序列化傳送的 decorator 包裝原始 WebSocket 連線。 */
     private final WebSocketSession webSocketSession;
@@ -42,6 +51,19 @@ public class TerminalSession {
     public void write(String data) throws IOException {
         ptyProcess.getOutputStream().write(data.getBytes(StandardCharsets.UTF_8));
         ptyProcess.getOutputStream().flush();
+    }
+
+    /**
+     * 將 PTY 視窗大小更新為前端 xterm 的欄列數。非正值為無效輸入直接忽略；
+     * 過大值收斂至上限，避免單一維度越界時連帶讓另一維度的合法值失效。
+     */
+    public void resize(int cols, int rows) {
+        if (cols <= 0 || rows <= 0) {
+            return;
+        }
+        ptyProcess.setWinSize(new WinSize(
+                Math.min(cols, MAX_WINDOW_SIZE),
+                Math.min(rows, MAX_WINDOW_SIZE)));
     }
 
     /** 強制終止工作階段所持有的 PTY 程序。 */

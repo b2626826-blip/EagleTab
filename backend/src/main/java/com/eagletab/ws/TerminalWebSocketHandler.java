@@ -12,20 +12,18 @@ import com.eagletab.terminal.TerminalSessionRegistry;
 import com.eagletab.ws.MessageProtocol.ClientMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-
 /** 將 WebSocket 連線的建立與關閉事件轉交給終端機引擎處理。 */
 @Component
 public class TerminalWebSocketHandler extends TextWebSocketHandler {
 
-      private final TerminalEngine terminalEngine;
+    private final TerminalEngine terminalEngine;
     private final TerminalSessionRegistry registry;
     private final ObjectMapper objectMapper;
 
     public TerminalWebSocketHandler(
             TerminalEngine terminalEngine,
             TerminalSessionRegistry registry,
-            ObjectMapper objectMapper
-    ) {
+            ObjectMapper objectMapper) {
         this.terminalEngine = terminalEngine;
         this.registry = registry;
         this.objectMapper = objectMapper;
@@ -40,14 +38,13 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(
             WebSocketSession session,
-            TextMessage message
-    ) throws Exception {
+            TextMessage message) throws Exception {
         ClientMessage clientMessage = objectMapper.readValue(
                 message.getPayload(),
-                ClientMessage.class
-        );
+                ClientMessage.class);
 
-        if (!"terminal_input".equals(clientMessage.type())) {
+        if (!"terminal_input".equals(clientMessage.type())
+                && !"terminal_resize".equals(clientMessage.type())) {
             return;
         }
 
@@ -56,14 +53,18 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
             throw new IllegalStateException("Terminal session not found");
         }
 
-        terminalSession.write(clientMessage.data());
+        if ("terminal_input".equals(clientMessage.type())) {
+            terminalSession.write(clientMessage.data());
+            return;
+        }
+
+        terminalSession.resize(clientMessage.cols(), clientMessage.rows());
     }
 
     @Override
     public void afterConnectionClosed(
             WebSocketSession session,
-            CloseStatus status
-    ) {
+            CloseStatus status) {
         terminalEngine.closeSession(session.getId());
     }
 }

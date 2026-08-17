@@ -10,10 +10,14 @@ export function useWebSocket({ onMessage }: UseWebSocketOptions) {
 
     const onMessageRef = useRef(onMessage)
 
+    // 連線尚在 CONNECTING 時送出的訊息先暫存，onopen 後依序補送。
+    // 初始尺寸同步發生在 mount effect 期間，此時 socket 必為 CONNECTING。
+    const pendingRef = useRef<ClientMessage[]>([])
+
     useEffect(() => {
         onMessageRef.current = onMessage
     }, [onMessage])
-    
+
     useEffect(() => {
         const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
         const url = `${protocol}://${window.location.host}/ws/terminal`
@@ -21,7 +25,13 @@ export function useWebSocket({ onMessage }: UseWebSocketOptions) {
 
         sockRef.current = socket
 
-
+        socket.onopen = () => {
+            const pending = pendingRef.current
+            pendingRef.current = []
+            pending.forEach((message) => {
+                socket.send(JSON.stringify(message))
+            })
+        }
 
         socket.onmessage = (event) => {
             const message = JSON.parse(event.data) as ServerMessage
@@ -31,15 +41,23 @@ export function useWebSocket({ onMessage }: UseWebSocketOptions) {
         return () => {
             socket.close()
             sockRef.current = null
+            pendingRef.current = []
         }
     }, [])
 
     const send = useCallback((message: ClientMessage) => {
-        if (sockRef.current?.readyState !== WebSocket.OPEN) {
+        const socket = sockRef.current
+
+        if (socket?.readyState === WebSocket.CONNECTING) {
+            pendingRef.current.push(message)
             return false
         }
 
-        sockRef.current.send(JSON.stringify(message))
+        if (socket?.readyState !== WebSocket.OPEN) {
+            return false
+        }
+
+        socket.send(JSON.stringify(message))
         return true
     }, [])
 
